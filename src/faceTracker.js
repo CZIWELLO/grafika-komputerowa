@@ -1,64 +1,83 @@
-import { FilesetResolver, FaceDetector } from '@mediapipe/tasks-vision';
+import * as THREE from 'three';
+import { FilesetResolver, FaceLandmarker } from '@mediapipe/tasks-vision';
 
 // Z internetu pobierany jest tylko kod (WASM) i model sieci neuronowej.
 // Obraz z kamery jest analizowany w przeglądarce i nigdzie nie jest wysyłany.
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.0/wasm';
 const MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
+  'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 
-// Włącza kamerkę i co klatkę wywołuje onFace({ x, y, z }) — pozycję punktu między oczami
-// w cm względem kamerki (x w prawo, y w górę, z = odległość) — albo onFace(null), gdy nie ma twarzy.
-export async function startFaceTracking({ fovDeg, eyeSpacingCm }, onFace) {
-  // Podgląd kamerki (klawisz C): lustrzane wideo + kropka w miejscu między oczami.
+// Punkty w modelu głowy MediaPipe [cm]: x w prawo, y w górę, z do przodu (nos ma z ≈ 7,5).
+const EYES = new THREE.Vector3(0, 2.6, 3.5); // środek między oczami
+const PIVOT = new THREE.Vector3(0, 0, -5); // punkt, wokół którego obraca się głowa (środek głowy)
+
+// 33 punkty twarzy (numery z siatki MediaPipe), z których liczona jest pozycja i obrót głowy:
+// boki i grzbiet nosa, kąciki oczu, policzki, żuchwa, czoło.
+export const POSE_POINTS = [
+  4, 6, 10, 33, 54, 67, 117, 119, 121, 127, 129, 132, 133, 136, 143, 147, 198, 205, 263, 284, 297, 346, 348,
+  350, 356, 358, 361, 362, 365, 372, 376, 420, 425,
+];
+
+// Włącza kamerkę i co klatkę wywołuje onFace({ x, y, z }) — pozycję oczu w cm względem kamerki
+// (x w prawo, y w górę, z = odległość) — albo onFace(null), gdy nie ma twarzy.
+export async function startFaceTracking(onFace) {
+  // Podgląd kamerki (klawisz C): lustrzane wideo + punkty twarzy + liczby.
   const preview = document.createElement('div');
   preview.id = 'camera';
   preview.hidden = true;
   const video = document.createElement('video');
-  const dot = document.createElement('div');
-  preview.append(video, dot);
+  const dots = document.createElement('canvas');
+  const label = document.createElement('p');
+  preview.append(video, dots, label);
   document.body.append(preview);
 
   video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
   video.muted = true;
   video.playsInline = true;
   await video.play();
+  dots.width = video.videoWidth;
+  dots.height = video.videoHeight;
+  const g = dots.getContext('2d');
 
   const vision = await FilesetResolver.forVisionTasks(WASM_URL);
-  const detector = await FaceDetector.createFromOptions(vision, {
+  const landmarker = await FaceLandmarker.createFromOptions(vision, {
     baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
     runningMode: 'VIDEO',
+    numFaces: 1,
+    outputFacialTransformationMatrixes: true, // pozycja i obrót głowy jako macierz 4 × 4 (w cm)
   });
 
-  // Ogniskowa kamerki w pikselach, z jej kąta widzenia (model kamery otworkowej).
-  let focalPx = video.videoWidth / (2 * Math.tan((fovDeg * Math.PI) / 180 / 2));
-  let eyesPx = 0; // odległość między oczami na obrazie z ostatniej klatki
+  const pose = new THREE.Matrix4();
+  const eyes = new THREE.Vector3();
   let lastTime = -1;
 
   function loop() {
     // Analizujemy tylko nowe klatki z kamerki (kamera ma ~30 fps, ekran często 60+).
     if (video.currentTime !== lastTime) {
       lastTime = video.currentTime;
-      const face = detector.detectForVideo(video, performance.now()).detections[0];
+      const result = landmarker.detectForVideo(video, performance.now());
+      const matrix = result.facialTransformationMatrixes[0];
+      g.clearRect(0, 0, dots.width, dots.height);
 
-      if (!face) {
+      if (!matrix) {
         onFace(null);
+        label.textContent = 'brak twarzy';
       } else {
-        const W = video.videoWidth;
-        const H = video.videoHeight;
-        const [eyeA, eyeB] = face.keypoints; // punkty 0 i 1 to oczy (współrzędne 0..1)
-        const u = (eyeA.x + eyeB.x) / 2; // środek między oczami na obrazie
-        const v = (eyeA.y + eyeB.y) / 2;
-        eyesPx = Math.hypot((eyeA.x - eyeB.x) * W, (eyeA.y - eyeB.y) * H);
+        // Macierz przenosi punkty z modelu głowy do układu kamery (obrót + przesunięcie).
+        pose.fromArray(matrix.data);
+        // Środek głowy w układzie kamery — nie przesuwa się, gdy tylko obracamy głową.
+        eyes.copy(PIVOT).applyMatrix4(pose);
+        // Oczy = środek głowy + stałe przesunięcie „jak przy patrzeniu prosto” (bez obrotu).
+        eyes.add(EYES).sub(PIVOT);
 
-        // Im mniejszy rozstaw oczu na obrazie, tym dalej jest twarz.
-        const z = (focalPx * eyeSpacingCm) / eyesPx;
-        // Minus, bo kamera patrzy na nas: gdy przesuwamy się w prawo, na obrazie idziemy w lewo.
-        const x = (-(u - 0.5) * W * z) / focalPx;
-        const y = (-(v - 0.5) * H * z) / focalPx;
-        onFace({ x, y, z });
+        // Kamera MediaPipe patrzy wzdłuż −z i widzi nas jak lustro, stąd minusy.
+        const face = { x: -eyes.x, y: eyes.y, z: Math.abs(eyes.z) };
+        onFace(face);
 
-        dot.style.left = `${(1 - u) * 100}%`;
-        dot.style.top = `${v * 100}%`;
+        if (!preview.hidden) {
+          drawPoints(g, result.faceLandmarks[0], dots.width, dots.height);
+          label.textContent = `oczy: x ${face.x.toFixed(1)}  y ${face.y.toFixed(1)}  z ${face.z.toFixed(1)} cm`;
+        }
       }
     }
     requestAnimationFrame(loop);
@@ -69,12 +88,17 @@ export async function startFaceTracking({ fovDeg, eyeSpacingCm }, onFace) {
     togglePreview() {
       preview.hidden = !preview.hidden;
     },
-    // Usiądź dokładnie distanceCm od kamerki i wywołaj — poprawia ogniskową tak, żeby odległość się zgadzała.
-    calibrate(distanceCm) {
-      if (!eyesPx) return;
-      focalPx = (eyesPx * distanceCm) / eyeSpacingCm;
-      const fov = ((2 * Math.atan(video.videoWidth / (2 * focalPx))) * 180) / Math.PI;
-      console.log(`Kalibracja: wpisz w src/main.js  const CAMERA_FOV = ${fov.toFixed(1)};`);
-    },
   };
+}
+
+// Szare kropki: wszystkie 478 punktów twarzy. Zielone: 33 punkty, z których liczona jest pozycja głowy.
+function drawPoints(g, landmarks, W, H) {
+  g.fillStyle = 'rgba(255,255,255,0.5)';
+  for (const p of landmarks) g.fillRect(p.x * W - 1, p.y * H - 1, 2, 2);
+  g.fillStyle = '#2f2';
+  for (const i of POSE_POINTS) {
+    g.beginPath();
+    g.arc(landmarks[i].x * W, landmarks[i].y * H, 4, 0, Math.PI * 2);
+    g.fill();
+  }
 }

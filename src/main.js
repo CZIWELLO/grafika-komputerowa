@@ -12,15 +12,11 @@ const PHOTO_DEPTH = 20; // jak daleko za ekranem stoi tył zdjęcia (ściana) [c
 const RELIEF = 15; // o ile cm mapa głębi wypycha do przodu najbliższe miejsca (białe)
 
 // Zakres ruchu oka [cm]. Dalej niż to oko „nie wyjdzie”, żeby nie było widać krawędzi zdjęcia.
-const MOVE_X = 15;
-const MOVE_Y = 10;
-const MIN_Z = 40;
+// Im mniejszy zakres, tym mniej trzeba powiększać zdjęcie → tym mniejszy kubek.
+const MOVE_X = 8;
+const MOVE_Y = 5;
+const MIN_Z = 50;
 const MAX_Z = 120;
-
-// Kamerka (śledzenie twarzy).
-const CAMERA_FOV = 60; // poziomy kąt widzenia kamerki [°] — dokładną wartość daje kalibracja (K)
-const CAMERA_ABOVE_CM = 1; // o ile kamerka jest nad górną krawędzią obrazu [cm]
-const EYE_SPACING_CM = 6.3; // średni rozstaw oczu dorosłego człowieka
 
 let brightness = 1.0; // oświetlenie: zmieniaj klawiszami + i -
 // 1.0 = oryginalne kolory zdjęcia
@@ -111,19 +107,26 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 // Śledzenie twarzy: pozycja oka pochodzi z kamerki.
 let tracker = null;
 let faceVisible = false;
+let lastFace = null; // ostatnia pozycja oczu z kamerki (przed poprawkami)
 
-startFaceTracking({ fovDeg: CAMERA_FOV, eyeSpacingCm: EYE_SPACING_CM }, (face) => {
+// Kalibracja. Wysokość oczu liczymy względem pozycji „neutralnej” (ustawia się sama przy pierwszym
+// wykryciu twarzy i klawiszem K), bo kamerka jest nad ekranem, a zakres ruchu w pionie jest mały.
+let neutralY = null;
+let distanceScale = 1; // poprawka odległości — K zakłada, że siedzisz EYE_DISTANCE cm od ekranu
+
+startFaceTracking((face) => {
   if (!face) {
     if (faceVisible) target.set(0, 0, EYE_DISTANCE); // twarz zniknęła → oko wraca na środek
     faceVisible = false;
     return;
   }
   faceVisible = true;
-  // Kamerka jest nad ekranem, a środek naszego układu to środek ekranu → przesuwamy y.
+  lastFace = face;
+  if (neutralY === null) neutralY = face.y;
   target.set(
     clamp(face.x, -MOVE_X, MOVE_X),
-    clamp(face.y + winH / 2 + CAMERA_ABOVE_CM, -MOVE_Y, MOVE_Y),
-    clamp(face.z, MIN_Z, MAX_Z),
+    clamp(face.y - neutralY, -MOVE_Y, MOVE_Y),
+    clamp(face.z * distanceScale, MIN_Z, MAX_Z),
   );
 })
   .then((t) => (tracker = t))
@@ -142,7 +145,12 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'f') document.documentElement.requestFullscreen();
   if (e.key === 'w') photo.material.wireframe = !photo.material.wireframe; // pokaż siatkę
   if (e.key === 'c') tracker?.togglePreview(); // podgląd kamerki
-  if (e.key === 'k') tracker?.calibrate(EYE_DISTANCE); // kalibracja: siedzę 60 cm od ekranu
+  if (e.key === 'k' && lastFace) {
+    // Kalibracja: siedzę prosto, EYE_DISTANCE cm od ekranu.
+    neutralY = lastFace.y;
+    distanceScale = EYE_DISTANCE / lastFace.z;
+    console.log(`Kalibracja: wysokość oczu ${neutralY.toFixed(1)} cm, poprawka odległości ×${distanceScale.toFixed(2)}`);
+  }
 });
 
 function frame() {

@@ -21,20 +21,24 @@
         position: fixed;
         right: 12px;
         bottom: 12px;
-        width: 240px;
+        width: 360px;
+        background: rgba(0, 0, 0, 0.7);
       }
-      #camera video {
+      #camera video,
+      #camera canvas {
         display: block;
         width: 100%;
         transform: scaleX(-1); /* lustro — łatwiej się w nim odnaleźć */
       }
-      #camera div {
+      #camera canvas {
         position: absolute;
-        width: 10px;
-        height: 10px;
-        margin: -5px 0 0 -5px;
-        border-radius: 50%;
-        background: #e33;
+        top: 0;
+      }
+      #camera p {
+        margin: 0;
+        padding: 6px 8px;
+        color: #fff;
+        font: 13px monospace;
       }
     </style>
   </head>

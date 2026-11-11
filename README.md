@@ -37,21 +37,31 @@ Otwórz `http://localhost:5173`, zezwól na dostęp do kamerki i naciśnij `F` (
    Zdjęcie jest powiększane tak, żeby przy ruchu głowy nigdy nie było widać jego krawędzi.
 3. **Oświetlenie** — jasność zdjęcia klawiszami `+` / `-`.
 
-Pozostałe klawisze: `F` — pełny ekran, `W` — pokaż siatkę, `C` — podgląd kamerki, `K` — kalibracja kamerki.
+Pozostałe klawisze: `F` — pełny ekran, `W` — pokaż siatkę, `C` — podgląd kamerki i wykrytych punktów, `K` — kalibracja.
 
 ## Śledzenie twarzy
 
-Biblioteka MediaPipe (`@mediapipe/tasks-vision`, model *Blaze Face*) znajduje na każdej klatce z kamerki
-twarz i oba oczy. Z tego liczymy, gdzie jest punkt między oczami (model kamery otworkowej):
+Biblioteka MediaPipe (`@mediapipe/tasks-vision`, zadanie *Face Landmarker*) znajduje na każdej klatce
+z kamerki 478 punktów twarzy. Z 33 z nich (boki i grzbiet nosa, kąciki oczu, policzki, żuchwa, czoło —
+lista `POSE_POINTS` w `src/faceTracker.js`) dopasowuje model głowy w prawdziwych centymetrach i zwraca
+**macierz 4 × 4: gdzie jest głowa i jak jest obrócona**. Klawisz `C` pokazuje podgląd: szare kropki to wszystkie
+punkty, zielone — te 33, z których liczona jest pozycja; pod spodem pozycja oczu w cm.
 
-- ogniskowa kamerki w pikselach: `f = szerokość_obrazu / (2 · tan(CAMERA_FOV / 2))`,
-- odległość: `z = f · 6,3 cm / rozstaw_oczu_na_obrazie` — im mniejszy rozstaw, tym dalej jest twarz,
-- przesunięcie w bok i w pionie: `x = −(u − 0,5) · szerokość · z / f`, `y = −(v − 0,5) · wysokość · z / f`,
-  gdzie `(u, v)` to środek między oczami na obrazie (0..1). Minus, bo kamera patrzy na nas jak lustro.
-- kamerka jest nad ekranem, więc do `y` dodajemy połowę wysokości ekranu i `CAMERA_ABOVE_CM`.
+**Obracanie głową nie zmienia obrazu.** Przez prawdziwe okno widok zależy tylko od tego, *gdzie* są oczy,
+a nie w którą stronę patrzymy. Dlatego nie bierzemy oczu bezpośrednio z macierzy (przy obrocie by się przesuwały),
+tylko:
 
-**Kalibracja (`K`):** usiądź dokładnie 60 cm od ekranu (miarką), patrz w ekran i naciśnij `K`.
-W konsoli przeglądarki pojawi się dokładny kąt widzenia kamerki — wpisz go jako `CAMERA_FOV` w `src/main.js`.
+1. liczymy **środek głowy** (`PIVOT`, ok. 8 cm za oczami) — przy samym obracaniu głową on stoi w miejscu,
+2. dodajemy do niego stałe przesunięcie do oczu „jak przy patrzeniu prosto” (`EYES − PIVOT`), bez obrotu.
+
+Ruch głowy w bok, w górę/dół i do przodu/do tyłu zmienia obraz; kręcenie i kiwanie głową — prawie wcale.
+
+**Kalibracja (`K`):** usiądź prosto, 60 cm od ekranu (zmierz miarką) i naciśnij `K`. Ta pozycja staje się
+„neutralna” (obraz wtedy patrzy prosto), a odległość jest poprawiana tak, żeby wychodziło 60 cm.
+Bez kalibracji pozycją neutralną jest miejsce, w którym kamerka pierwszy raz zobaczy twarz.
+
+**Rozmiar kubka:** zdjęcie musi zakryć ekran z zapasem na ruch głowy (`MOVE_X`, `MOVE_Y`, `MIN_Z`).
+Mniejszy zakres ruchu = mniejszy zapas = mniejszy kubek; dalej niż ten zakres obraz przestaje podążać za głową.
 
 Gdy kamerka nie widzi twarzy, oko wraca na środek i znów działa mysz.
 Obraz z kamerki jest analizowany w przeglądarce i nigdzie nie jest wysyłany; z internetu pobierany jest
