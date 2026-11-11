@@ -1,7 +1,7 @@
-# Wirtualne Okno — etap PoC
+# Wirtualne Okno
 
-Całe zdjęcie kubka ustawione kilkanaście cm „za” ekranem. Ruch myszy udaje ruch głowy,
-a obraz zmienia się tak, jakby patrzeć przez prawdziwe okno. Bez śledzenia twarzy.
+Całe zdjęcie kubka ustawione kilkanaście cm „za” ekranem. Kamerka śledzi twarz,
+a obraz zmienia się tak, jakby patrzeć przez prawdziwe okno. Bez kamerki ruch głowy udaje mysz.
 
 ## Uruchomienie
 
@@ -10,12 +10,13 @@ npm install
 npm run dev
 ```
 
-Otwórz `http://localhost:5173`.
+Otwórz `http://localhost:5173`, zezwól na dostęp do kamerki i naciśnij `F` (pełny ekran).
 
 ## Pliki
 
 - `docs/` — sprawozdanie wstępne z opisem projektu i etapu PoC.
-- `src/main.js` — cały program (ok. 100 linii). Na górze są ustawienia.
+- `src/main.js` — scena i kamera off-axis. Na górze są ustawienia.
+- `src/faceTracker.js` — śledzenie twarzy kamerką.
 - `index.html` — strona z jednym canvasem na cały ekran.
 - `public/mug.png` — zdjęcie. Z iPhone'a (HEIC) konwertuje się poleceniem:
   ```bash
@@ -36,7 +37,25 @@ Otwórz `http://localhost:5173`.
    Zdjęcie jest powiększane tak, żeby przy ruchu głowy nigdy nie było widać jego krawędzi.
 3. **Oświetlenie** — jasność zdjęcia klawiszami `+` / `-`.
 
-Pozostałe klawisze: `F` — pełny ekran, `W` — pokaż siatkę.
+Pozostałe klawisze: `F` — pełny ekran, `W` — pokaż siatkę, `C` — podgląd kamerki, `K` — kalibracja kamerki.
+
+## Śledzenie twarzy
+
+Biblioteka MediaPipe (`@mediapipe/tasks-vision`, model *Blaze Face*) znajduje na każdej klatce z kamerki
+twarz i oba oczy. Z tego liczymy, gdzie jest punkt między oczami (model kamery otworkowej):
+
+- ogniskowa kamerki w pikselach: `f = szerokość_obrazu / (2 · tan(CAMERA_FOV / 2))`,
+- odległość: `z = f · 6,3 cm / rozstaw_oczu_na_obrazie` — im mniejszy rozstaw, tym dalej jest twarz,
+- przesunięcie w bok i w pionie: `x = −(u − 0,5) · szerokość · z / f`, `y = −(v − 0,5) · wysokość · z / f`,
+  gdzie `(u, v)` to środek między oczami na obrazie (0..1). Minus, bo kamera patrzy na nas jak lustro.
+- kamerka jest nad ekranem, więc do `y` dodajemy połowę wysokości ekranu i `CAMERA_ABOVE_CM`.
+
+**Kalibracja (`K`):** usiądź dokładnie 60 cm od ekranu (miarką), patrz w ekran i naciśnij `K`.
+W konsoli przeglądarki pojawi się dokładny kąt widzenia kamerki — wpisz go jako `CAMERA_FOV` w `src/main.js`.
+
+Gdy kamerka nie widzi twarzy, oko wraca na środek i znów działa mysz.
+Obraz z kamerki jest analizowany w przeglądarce i nigdzie nie jest wysyłany; z internetu pobierany jest
+tylko kod biblioteki i model (CDN jsdelivr i Google).
 
 ## Jak to działa
 

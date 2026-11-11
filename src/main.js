@@ -1,17 +1,26 @@
 import * as THREE from 'three';
+import { startFaceTracking } from './faceTracker.js';
 
 // ===== USTAWIENIA — wszystko, co warto zmieniać, jest tutaj =====
 
 // Ile pikseli ma 1 cm na Twoim ekranie (szerokość ekranu w px / szerokość w cm).
-const PX_PER_CM = 37.8;
+// MacBook 13,3": 1440 px na 28,6 cm.
+const PX_PER_CM = 50.3;
 
-const EYE_DISTANCE = 60; // odległość oka od ekranu [cm]
+const EYE_DISTANCE = 60; // domyślna odległość oka od ekranu [cm] (gdy nie widać twarzy)
 const PHOTO_DEPTH = 20; // jak daleko za ekranem stoi tył zdjęcia (ściana) [cm]
 const RELIEF = 15; // o ile cm mapa głębi wypycha do przodu najbliższe miejsca (białe)
 
-// O ile cm może się przesunąć oko (mysz na krawędzi ekranu = maksymalne wychylenie).
+// Zakres ruchu oka [cm]. Dalej niż to oko „nie wyjdzie”, żeby nie było widać krawędzi zdjęcia.
 const MOVE_X = 15;
 const MOVE_Y = 10;
+const MIN_Z = 40;
+const MAX_Z = 120;
+
+// Kamerka (śledzenie twarzy).
+const CAMERA_FOV = 60; // poziomy kąt widzenia kamerki [°] — dokładną wartość daje kalibracja (K)
+const CAMERA_ABOVE_CM = 1; // o ile kamerka jest nad górną krawędzią obrazu [cm]
+const EYE_SPACING_CM = 6.3; // średni rozstaw oczu dorosłego człowieka
 
 let brightness = 1.0; // oświetlenie: zmieniaj klawiszami + i -
 // 1.0 = oryginalne kolory zdjęcia
@@ -36,7 +45,8 @@ const target = eye.clone();
 
 let photo; // płaszczyzna ze zdjęciem
 let aspect; // szerokość / wysokość zdjęcia
-let winW, winH; // rozmiar okna = cały ekran [cm]
+let winW = innerWidth / PX_PER_CM; // rozmiar okna = cały ekran [cm]
+let winH = innerHeight / PX_PER_CM;
 
 new THREE.TextureLoader().load('/mug.png', (texture) => {
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -69,8 +79,9 @@ function resize() {
   // Patrząc prosto, zdjęcie widać na ekranie pomniejszone o k = EYE / (EYE + DEPTH).
   // Przy ruchu głowy o MOVE cm zdjęcie przesuwa się o MOVE · DEPTH / (EYE + DEPTH).
   // Zdjęcie musi więc pokryć ekran plus ten zapas z każdej strony (jak CSS „cover”).
-  const k = EYE_DISTANCE / (EYE_DISTANCE + PHOTO_DEPTH);
-  const shift = PHOTO_DEPTH / (EYE_DISTANCE + PHOTO_DEPTH);
+  // Liczymy dla oka najbliżej ekranu (MIN_Z) — wtedy zdjęcie wygląda na najmniejsze.
+  const k = MIN_Z / (MIN_Z + PHOTO_DEPTH);
+  const shift = PHOTO_DEPTH / (MIN_Z + PHOTO_DEPTH);
   const needW = (winW + 2 * MOVE_X * shift) / k;
   const needH = (winH + 2 * MOVE_Y * shift) / k;
   const photoH = Math.max(needH, needW / aspect);
@@ -95,8 +106,32 @@ function updateCamera() {
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
-// Mysz udaje ruch głowy (w następnym etapie zastąpi ją kamerka).
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+// Śledzenie twarzy: pozycja oka pochodzi z kamerki.
+let tracker = null;
+let faceVisible = false;
+
+startFaceTracking({ fovDeg: CAMERA_FOV, eyeSpacingCm: EYE_SPACING_CM }, (face) => {
+  if (!face) {
+    if (faceVisible) target.set(0, 0, EYE_DISTANCE); // twarz zniknęła → oko wraca na środek
+    faceVisible = false;
+    return;
+  }
+  faceVisible = true;
+  // Kamerka jest nad ekranem, a środek naszego układu to środek ekranu → przesuwamy y.
+  target.set(
+    clamp(face.x, -MOVE_X, MOVE_X),
+    clamp(face.y + winH / 2 + CAMERA_ABOVE_CM, -MOVE_Y, MOVE_Y),
+    clamp(face.z, MIN_Z, MAX_Z),
+  );
+})
+  .then((t) => (tracker = t))
+  .catch((err) => console.warn('Kamerka niedostępna — sterowanie myszą.', err));
+
+// Mysz udaje ruch głowy, gdy kamerka nie widzi twarzy (albo nie ma kamerki).
 window.addEventListener('mousemove', (e) => {
+  if (faceVisible) return;
   target.x = ((e.clientX / innerWidth) * 2 - 1) * MOVE_X;
   target.y = -((e.clientY / innerHeight) * 2 - 1) * MOVE_Y;
 });
@@ -106,6 +141,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '-') brightness = Math.max(0, brightness - 0.05);
   if (e.key === 'f') document.documentElement.requestFullscreen();
   if (e.key === 'w') photo.material.wireframe = !photo.material.wireframe; // pokaż siatkę
+  if (e.key === 'c') tracker?.togglePreview(); // podgląd kamerki
+  if (e.key === 'k') tracker?.calibrate(EYE_DISTANCE); // kalibracja: siedzę 60 cm od ekranu
 });
 
 function frame() {

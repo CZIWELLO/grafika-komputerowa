@@ -16,6 +16,26 @@
         width: 100vw;
         height: 100vh;
       }
+      /* Podgląd kamerki (klawisz C). */
+      #camera {
+        position: fixed;
+        right: 12px;
+        bottom: 12px;
+        width: 240px;
+      }
+      #camera video {
+        display: block;
+        width: 100%;
+        transform: scaleX(-1); /* lustro — łatwiej się w nim odnaleźć */
+      }
+      #camera div {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        margin: -5px 0 0 -5px;
+        border-radius: 50%;
+        background: #e33;
+      }
     </style>
   </head>
   <body>

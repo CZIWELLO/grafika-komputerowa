@@ -4,3 +4,4 @@ dist
 # zdjęcia z iPhone'a zawierają lokalizację GPS
 *.HEIC
 *.heic
+.claude
