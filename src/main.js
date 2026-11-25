@@ -25,9 +25,10 @@ const RELIEF = 15; // o ile cm mapa głębi wypycha do przodu najbliższe miejsc
 
 // Etap 3: Gaussian Splatting. Inny plik można podać w adresie: http://localhost:5173/?splat=<adres pliku>
 const SPLAT_URL = new URLSearchParams(location.search).get('splat') ?? '/mug.spz';
-const SPLAT_HEIGHT = 9.5; // wysokość skanu po dopasowaniu [cm] — prawdziwa wysokość kubka
-const SPLAT_POSITION = new THREE.Vector3(0, -6, -20); // gdzie stoi dno kubka [cm] (z < 0 = za ekranem)
-const SPLAT_ROTATION_X = 180; // obrót skanu wokół osi x [°] — zmień na 0, jeśli kubek stoi do góry nogami
+const SPLAT_SCALE = 100; // Scaniverse zapisuje w metrach → ×100 = centymetry (prawdziwy rozmiar)
+const SPLAT_ORIGIN = new THREE.Vector3(-0.02, -0.02, 0); // blat pod kubkiem w pliku skanu [m]
+const SPLAT_POSITION = new THREE.Vector3(0, -6, -20); // gdzie w scenie stoi kubek [cm] (z < 0 = za ekranem)
+const SPLAT_ROTATION = { x: 0, y: 0 }; // obrót skanu [°]; x = 180, jeśli kubek stoi do góry nogami
 
 let brightness = 1.0; // oświetlenie: zmieniaj klawiszami + i -
 // 1.0 = oryginalne kolory
@@ -68,9 +69,10 @@ fetch(SPLAT_URL, { method: 'HEAD' }).then((res) => {
   }
   splatScene = createSplatScene(scene, {
     url: SPLAT_URL,
-    height: SPLAT_HEIGHT,
+    scale: SPLAT_SCALE,
+    origin: SPLAT_ORIGIN,
     position: SPLAT_POSITION,
-    rotationX: SPLAT_ROTATION_X,
+    rotation: SPLAT_ROTATION,
   });
   showSplat(true);
 });

@@ -60,8 +60,10 @@ splat to zwykły obiekt Three.js, więc działa z naszą kamerą off-axis bez zm
 4. W aplikacji przytnij skan do kubka z kawałkiem blatu.
 5. Wyeksportuj w formacie **SPZ** i wrzuć plik jako `public/mug.spz`.
 
-Po wczytaniu skan jest automatycznie skalowany do `SPLAT_HEIGHT` cm i stawiany dnem w `SPLAT_POSITION`
-(ustawienia na górze `src/main.js`). Jeśli kubek stoi do góry nogami, zmień `SPLAT_ROTATION_X` na `0`.
+Scaniverse zapisuje skan w prawdziwych metrach, więc `SPLAT_SCALE = 100` daje kubek w prawdziwym rozmiarze (cm).
+`SPLAT_ORIGIN` to punkt na blacie pod kubkiem we współrzędnych pliku, a `SPLAT_POSITION` — miejsce w scenie,
+w którym ma się znaleźć (20 cm za ekranem). Przy nowym skanie trzeba poprawić `SPLAT_ORIGIN`,
+a jeśli kubek stoi do góry nogami — ustawić `SPLAT_ROTATION.x = 180`.
 Dowolny inny splat można obejrzeć bez podmieniania pliku, np.:
 `http://localhost:5173/?splat=https://sparkjs.dev/assets/splats/butterfly.spz`.
 
