@@ -1,7 +1,8 @@
 # Wirtualne Okno
 
-Całe zdjęcie kubka ustawione kilkanaście cm „za” ekranem. Kamerka śledzi twarz,
-a obraz zmienia się tak, jakby patrzeć przez prawdziwe okno. Bez kamerki ruch głowy udaje mysz.
+Kubek ustawiony kilkanaście cm „za” ekranem — jako zdjęcie z mapą głębi albo jako prawdziwy skan 3D
+(Gaussian Splatting). Kamerka śledzi twarz, a obraz zmienia się tak, jakby patrzeć przez prawdziwe okno.
+Bez kamerki ruch głowy udaje mysz.
 
 ## Uruchomienie
 
@@ -15,8 +16,11 @@ Otwórz `http://localhost:5173`, zezwól na dostęp do kamerki i naciśnij `F` (
 ## Pliki
 
 - `docs/` — sprawozdanie wstępne z opisem projektu i etapu PoC.
-- `src/main.js` — scena i kamera off-axis. Na górze są ustawienia.
+- `src/main.js` — kamera off-axis, śledzenie, klawisze. Na górze są ustawienia.
 - `src/faceTracker.js` — śledzenie twarzy kamerką.
+- `src/photoScene.js` — zdjęcie z mapą głębi (etap 1).
+- `src/splatScene.js` — kubek jako Gaussian Splatting (etap 3).
+- `public/mug.spz` — skan kubka (jeśli go nie ma, pokazywane jest zdjęcie).
 - `index.html` — strona z jednym canvasem na cały ekran.
 - `public/mug.png` — zdjęcie. Z iPhone'a (HEIC) konwertuje się poleceniem:
   ```bash
@@ -37,7 +41,29 @@ Otwórz `http://localhost:5173`, zezwól na dostęp do kamerki i naciśnij `F` (
    Zdjęcie jest powiększane tak, żeby przy ruchu głowy nigdy nie było widać jego krawędzi.
 3. **Oświetlenie** — jasność zdjęcia klawiszami `+` / `-`.
 
-Pozostałe klawisze: `F` — pełny ekran, `W` — pokaż siatkę, `C` — podgląd kamerki i wykrytych punktów, `K` — kalibracja.
+Pozostałe klawisze: `F` — pełny ekran, `P` — zdjęcie ↔ skan 3D, `W` — pokaż siatkę zdjęcia,
+`C` — podgląd kamerki i wykrytych punktów, `K` — kalibracja.
+
+## Gaussian Splatting
+
+Skan 3D kubka zapisany jako miliony małych, półprzezroczystych i kolorowych elips w przestrzeni
+(„splatów”). Program dopasował je tak, żeby oglądane z dowolnej strony dawały obraz jak na nagraniu.
+W przeciwieństwie do zdjęcia z mapą głębi to prawdziwe 3D: przy ruchu głowy widać inną stronę kubka,
+a krawędzie (np. ucho) się nie rozciągają. Rysuje je biblioteka **Spark** (`@sparkjsdev/spark`) —
+splat to zwykły obiekt Three.js, więc działa z naszą kamerą off-axis bez zmian.
+
+**Jak nagrać kubek:**
+
+1. Zainstaluj na iPhonie darmową aplikację **Scaniverse** i wybierz tryb *Splat*.
+2. Postaw kubek na stole przy dobrym, równym świetle, na matowym tle.
+3. Obejdź kubek dookoła 2–3 razy, na różnych wysokościach (z boku, trochę z góry). Ruszaj się powoli.
+4. W aplikacji przytnij skan do kubka z kawałkiem blatu.
+5. Wyeksportuj w formacie **SPZ** i wrzuć plik jako `public/mug.spz`.
+
+Po wczytaniu skan jest automatycznie skalowany do `SPLAT_HEIGHT` cm i stawiany dnem w `SPLAT_POSITION`
+(ustawienia na górze `src/main.js`). Jeśli kubek stoi do góry nogami, zmień `SPLAT_ROTATION_X` na `0`.
+Dowolny inny splat można obejrzeć bez podmieniania pliku, np.:
+`http://localhost:5173/?splat=https://sparkjs.dev/assets/splats/butterfly.spz`.
 
 ## Śledzenie twarzy
 

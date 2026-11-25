@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { SparkRenderer } from '@sparkjsdev/spark';
 import { startFaceTracking } from './faceTracker.js';
+import { createPhotoScene } from './photoScene.js';
+import { createSplatScene } from './splatScene.js';
 
 // ===== USTAWIENIA — wszystko, co warto zmieniać, jest tutaj =====
 
@@ -8,8 +11,6 @@ import { startFaceTracking } from './faceTracker.js';
 const PX_PER_CM = 50.3;
 
 const EYE_DISTANCE = 60; // domyślna odległość oka od ekranu [cm] (gdy nie widać twarzy)
-const PHOTO_DEPTH = 20; // jak daleko za ekranem stoi tył zdjęcia (ściana) [cm]
-const RELIEF = 15; // o ile cm mapa głębi wypycha do przodu najbliższe miejsca (białe)
 
 // Zakres ruchu oka [cm]. Dalej niż to oko „nie wyjdzie”, żeby nie było widać krawędzi zdjęcia.
 // Im mniejszy zakres, tym mniej trzeba powiększać zdjęcie → tym mniejszy kubek.
@@ -18,8 +19,18 @@ const MOVE_Y = 5;
 const MIN_Z = 50;
 const MAX_Z = 120;
 
+// Etap 1: zdjęcie z mapą głębi.
+const PHOTO_DEPTH = 20; // jak daleko za ekranem stoi tył zdjęcia (ściana) [cm]
+const RELIEF = 15; // o ile cm mapa głębi wypycha do przodu najbliższe miejsca (białe)
+
+// Etap 3: Gaussian Splatting. Inny plik można podać w adresie: http://localhost:5173/?splat=<adres pliku>
+const SPLAT_URL = new URLSearchParams(location.search).get('splat') ?? '/mug.spz';
+const SPLAT_HEIGHT = 9.5; // wysokość skanu po dopasowaniu [cm] — prawdziwa wysokość kubka
+const SPLAT_POSITION = new THREE.Vector3(0, -6, -20); // gdzie stoi dno kubka [cm] (z < 0 = za ekranem)
+const SPLAT_ROTATION_X = 180; // obrót skanu wokół osi x [°] — zmień na 0, jeśli kubek stoi do góry nogami
+
 let brightness = 1.0; // oświetlenie: zmieniaj klawiszami + i -
-// 1.0 = oryginalne kolory zdjęcia
+// 1.0 = oryginalne kolory
 
 // ================================================================
 
@@ -30,60 +41,48 @@ renderer.setPixelRatio(devicePixelRatio);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera();
-
-// Równe światło z każdej strony. Natężenie π daje dokładnie oryginalne kolory zdjęcia.
-const light = new THREE.AmbientLight('white', Math.PI);
-scene.add(light);
+scene.add(new SparkRenderer({ renderer })); // rysuje splaty razem z resztą sceny
 
 // Oko obserwatora w cm. Środek ekranu to (0, 0, 0), ekran leży w płaszczyźnie z = 0.
 const eye = new THREE.Vector3(0, 0, EYE_DISTANCE);
 const target = eye.clone();
 
-let photo; // płaszczyzna ze zdjęciem
-let aspect; // szerokość / wysokość zdjęcia
 let winW = innerWidth / PX_PER_CM; // rozmiar okna = cały ekran [cm]
 let winH = innerHeight / PX_PER_CM;
 
-new THREE.TextureLoader().load('/mug.png', (texture) => {
-  texture.colorSpace = THREE.SRGBColorSpace;
-  aspect = texture.image.width / texture.image.height;
+const photoScene = createPhotoScene(scene, { depth: PHOTO_DEPTH, relief: RELIEF });
+let splatScene = null; // powstaje tylko, jeśli plik ze splatem istnieje
 
-  // Płaszczyzna 1 × 1 podzielona na siatkę 256 × 192 punktów, żeby dało się ją wygiąć.
-  // Prawdziwy rozmiar nadajemy przez scale w resize().
-  // displacementMap: każdy punkt siatki jest wypychany do przodu o (jasność mapy głębi) · RELIEF cm.
-  photo = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1, 256, 192),
-    new THREE.MeshLambertMaterial({
-      map: texture,
-      displacementMap: new THREE.TextureLoader().load('/depth.png'),
-      displacementScale: RELIEF,
-    }),
-  );
-  photo.position.z = -PHOTO_DEPTH;
-  scene.add(photo);
+// Klawisz P przełącza zdjęcie ↔ splat.
+function showSplat(on) {
+  photoScene.group.visible = !on;
+  if (splatScene) splatScene.group.visible = on;
+}
 
-  resize();
-  requestAnimationFrame(frame);
+// Sprawdzamy, czy plik ze splatem istnieje (bez niego zostaje zdjęcie).
+fetch(SPLAT_URL, { method: 'HEAD' }).then((res) => {
+  const isHtml = (res.headers.get('content-type') ?? '').includes('text/html'); // Vite zwraca stronę zamiast 404
+  if (!res.ok || isHtml) {
+    console.info(`Brak pliku ${SPLAT_URL} — pokazuję zdjęcie.`);
+    return;
+  }
+  splatScene = createSplatScene(scene, {
+    url: SPLAT_URL,
+    height: SPLAT_HEIGHT,
+    position: SPLAT_POSITION,
+    rotationX: SPLAT_ROTATION_X,
+  });
+  showSplat(true);
 });
 
-// Okno = całe okno przeglądarki. Zdjęcie dobieramy tak, żeby zawsze zakrywało ekran.
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   winW = innerWidth / PX_PER_CM;
   winH = innerHeight / PX_PER_CM;
-
-  // Patrząc prosto, zdjęcie widać na ekranie pomniejszone o k = EYE / (EYE + DEPTH).
-  // Przy ruchu głowy o MOVE cm zdjęcie przesuwa się o MOVE · DEPTH / (EYE + DEPTH).
-  // Zdjęcie musi więc pokryć ekran plus ten zapas z każdej strony (jak CSS „cover”).
-  // Liczymy dla oka najbliżej ekranu (MIN_Z) — wtedy zdjęcie wygląda na najmniejsze.
-  const k = MIN_Z / (MIN_Z + PHOTO_DEPTH);
-  const shift = PHOTO_DEPTH / (MIN_Z + PHOTO_DEPTH);
-  const needW = (winW + 2 * MOVE_X * shift) / k;
-  const needH = (winH + 2 * MOVE_Y * shift) / k;
-  const photoH = Math.max(needH, needW / aspect);
-  photo.scale.set(photoH * aspect, photoH, 1);
+  photoScene.fit({ winW, winH, minZ: MIN_Z, moveX: MOVE_X, moveY: MOVE_Y });
 }
 window.addEventListener('resize', resize);
+resize();
 
 // Projekcja off-axis: kamera stoi w miejscu oka, a jej ostrosłup widzenia
 // przechodzi dokładnie przez krawędzie ekranu (nawet gdy oko nie jest na środku).
@@ -143,7 +142,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '+' || e.key === '=') brightness = Math.min(2, brightness + 0.05);
   if (e.key === '-') brightness = Math.max(0, brightness - 0.05);
   if (e.key === 'f') document.documentElement.requestFullscreen();
-  if (e.key === 'w') photo.material.wireframe = !photo.material.wireframe; // pokaż siatkę
+  if (e.key === 'w') photoScene.toggleWireframe(); // pokaż siatkę zdjęcia
+  if (e.key === 'p') showSplat(!splatScene?.group.visible); // zdjęcie ↔ splat
   if (e.key === 'c') tracker?.togglePreview(); // podgląd kamerki
   if (e.key === 'k' && lastFace) {
     // Kalibracja: siedzę prosto, EYE_DISTANCE cm od ekranu.
@@ -155,8 +155,10 @@ window.addEventListener('keydown', (e) => {
 
 function frame() {
   eye.lerp(target, 0.1); // płynny ruch
-  light.intensity = Math.PI * brightness;
+  photoScene.setBrightness(brightness);
+  splatScene?.setBrightness(brightness);
   updateCamera();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
+requestAnimationFrame(frame);
