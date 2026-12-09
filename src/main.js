@@ -3,12 +3,17 @@ import { SparkRenderer } from '@sparkjsdev/spark';
 import { startFaceTracking } from './faceTracker.js';
 import { createPhotoScene } from './photoScene.js';
 import { createSplatScene } from './splatScene.js';
+import { createSmoother } from './smoothing.js';
 
 // ===== USTAWIENIA — wszystko, co warto zmieniać, jest tutaj =====
 
-// Ile pikseli ma 1 cm na Twoim ekranie (szerokość ekranu w px / szerokość w cm).
-// MacBook 13,3": 1440 px na 28,6 cm.
-const PX_PER_CM = 50.3;
+const params = new URLSearchParams(location.search);
+
+// Szerokość świecącej części ekranu [cm] — zmierz linijką. Domyślnie MacBook 13,3" (28,6 cm).
+// Na innym ekranie / projektorze podaj ją w adresie: http://localhost:5173/?ekran=52.7
+const SCREEN_WIDTH_CM = Number(params.get('ekran') ?? 28.6);
+// Ile pikseli ma 1 cm (screen.width = szerokość ekranu w px, taka sama jak okna na pełnym ekranie).
+const PX_PER_CM = screen.width / SCREEN_WIDTH_CM;
 
 const EYE_DISTANCE = 60; // domyślna odległość oka od ekranu [cm] (gdy nie widać twarzy)
 
@@ -24,11 +29,22 @@ const PHOTO_DEPTH = 20; // jak daleko za ekranem stoi tył zdjęcia (ściana) [c
 const RELIEF = 15; // o ile cm mapa głębi wypycha do przodu najbliższe miejsca (białe)
 
 // Etap 3: Gaussian Splatting. Inny plik można podać w adresie: http://localhost:5173/?splat=<adres pliku>
-const SPLAT_URL = new URLSearchParams(location.search).get('splat') ?? '/mug.spz';
+const SPLAT_URL = params.get('splat') ?? '/mug.spz';
 const SPLAT_SCALE = 100; // Scaniverse zapisuje w metrach → ×100 = centymetry (prawdziwy rozmiar)
-const SPLAT_ORIGIN = new THREE.Vector3(-0.02, -0.02, 0); // blat pod kubkiem w pliku skanu [m]
+const SPLAT_ORIGIN = new THREE.Vector3(0.02, -0.02, 0); // blat pod środkiem kubka w pliku skanu [m]
 const SPLAT_POSITION = new THREE.Vector3(0, -6, -20); // gdzie w scenie stoi kubek [cm] (z < 0 = za ekranem)
-const SPLAT_ROTATION = { x: 0, y: 0 }; // obrót skanu [°]; x = 180, jeśli kubek stoi do góry nogami
+// Obrót skanu [°]: y = 100 → ucho kubka widać z lewej, z profilu; x = 180, jeśli kubek stoi do góry nogami.
+const SPLAT_ROTATION = { x: 0, y: 100 };
+// Pudełko w pliku skanu [m]: splaty poza nim są ukrywane (skan ma „śmieci” nawet 150 m dalej).
+const SPLAT_CROP = {
+  min: new THREE.Vector3(-0.3, -0.1, -0.3),
+  max: new THREE.Vector3(0.3, 0.3, 0.3),
+};
+
+// Wygładzanie drgań głowy (src/smoothing.js). Odległość (z) drga najbardziej, więc wygładzamy ją mocniej.
+const SMOOTH_XY = 1.0; // [Hz] mniej = gładziej, ale z większym opóźnieniem
+const SMOOTH_Z = 0.5;
+const SMOOTH_BETA = 0.1; // więcej = szybsze nadążanie przy szybkim ruchu
 
 let brightness = 1.0; // oświetlenie: zmieniaj klawiszami + i -
 // 1.0 = oryginalne kolory
@@ -73,6 +89,7 @@ fetch(SPLAT_URL, { method: 'HEAD' }).then((res) => {
     origin: SPLAT_ORIGIN,
     position: SPLAT_POSITION,
     rotation: SPLAT_ROTATION,
+    crop: SPLAT_CROP,
   });
   showSplat(true);
 });
@@ -115,19 +132,30 @@ let lastFace = null; // ostatnia pozycja oczu z kamerki (przed poprawkami)
 let neutralY = null;
 let distanceScale = 1; // poprawka odległości — K zakłada, że siedzisz EYE_DISTANCE cm od ekranu
 
+// Osobny filtr dla każdej współrzędnej; po zniknięciu twarzy tworzymy nowe (start od zera).
+let smoothX, smoothY, smoothZ;
+function resetSmoothing() {
+  smoothX = createSmoother(SMOOTH_XY, SMOOTH_BETA);
+  smoothY = createSmoother(SMOOTH_XY, SMOOTH_BETA);
+  smoothZ = createSmoother(SMOOTH_Z, SMOOTH_BETA);
+}
+resetSmoothing();
+
 startFaceTracking((face) => {
   if (!face) {
     if (faceVisible) target.set(0, 0, EYE_DISTANCE); // twarz zniknęła → oko wraca na środek
     faceVisible = false;
+    resetSmoothing();
     return;
   }
   faceVisible = true;
   lastFace = face;
   if (neutralY === null) neutralY = face.y;
+  const t = performance.now() / 1000; // czas [s]
   target.set(
-    clamp(face.x, -MOVE_X, MOVE_X),
-    clamp(face.y - neutralY, -MOVE_Y, MOVE_Y),
-    clamp(face.z * distanceScale, MIN_Z, MAX_Z),
+    clamp(smoothX(face.x, t), -MOVE_X, MOVE_X),
+    clamp(smoothY(face.y, t) - neutralY, -MOVE_Y, MOVE_Y),
+    clamp(smoothZ(face.z, t) * distanceScale, MIN_Z, MAX_Z),
   );
 })
   .then((t) => (tracker = t))
@@ -156,7 +184,9 @@ window.addEventListener('keydown', (e) => {
 });
 
 function frame() {
-  eye.lerp(target, 0.1); // płynny ruch
+  // Twarz jest już wygładzona filtrem, więc oko dogania ją szybko (kamerka daje ~30 klatek/s, ekran 60+).
+  // Mysz i powrót na środek — wolniej, dla płynności.
+  eye.lerp(target, faceVisible ? 0.5 : 0.1);
   photoScene.setBrightness(brightness);
   splatScene?.setBrightness(brightness);
   updateCamera();

@@ -18,6 +18,7 @@ Otwórz `http://localhost:5173`, zezwól na dostęp do kamerki i naciśnij `F` (
 - `docs/` — sprawozdanie wstępne z opisem projektu i etapu PoC.
 - `src/main.js` — kamera off-axis, śledzenie, klawisze. Na górze są ustawienia.
 - `src/faceTracker.js` — śledzenie twarzy kamerką.
+- `src/smoothing.js` — wygładzanie drgań pozycji głowy (filtr One Euro).
 - `src/photoScene.js` — zdjęcie z mapą głębi (etap 1).
 - `src/splatScene.js` — kubek jako Gaussian Splatting (etap 3).
 - `public/mug.spz` — skan kubka (jeśli go nie ma, pokazywane jest zdjęcie).
@@ -36,7 +37,10 @@ Otwórz `http://localhost:5173`, zezwól na dostęp do kamerki i naciśnij `F` (
 
 ## Co sprawdzamy (z sprawozdania)
 
-1. **Skalowanie** — `PX_PER_CM` w `src/main.js` musi pasować do ekranu (szerokość ekranu w px / szerokość w cm).
+1. **Skalowanie** — program musi znać prawdziwą szerokość ekranu. Zmierz linijką świecącą część ekranu
+   i ustaw `SCREEN_WIDTH_CM` w `src/main.js` (domyślnie 28,6 cm — MacBook 13,3") albo podaj ją w adresie,
+   np. `http://localhost:5173/?ekran=52.7` (przydatne przy innym monitorze lub projektorze).
+   Liczbę pikseli program bierze sam z `screen.width`, więc ustawienie skalowania w macOS nie ma znaczenia.
 2. **Maskowanie krawędzi** — oknem jest cały ekran, a ramą obudowa monitora.
    Zdjęcie jest powiększane tak, żeby przy ruchu głowy nigdy nie było widać jego krawędzi.
 3. **Oświetlenie** — jasność zdjęcia klawiszami `+` / `-`.
@@ -63,7 +67,12 @@ splat to zwykły obiekt Three.js, więc działa z naszą kamerą off-axis bez zm
 Scaniverse zapisuje skan w prawdziwych metrach, więc `SPLAT_SCALE = 100` daje kubek w prawdziwym rozmiarze (cm).
 `SPLAT_ORIGIN` to punkt na blacie pod kubkiem we współrzędnych pliku, a `SPLAT_POSITION` — miejsce w scenie,
 w którym ma się znaleźć (20 cm za ekranem). Przy nowym skanie trzeba poprawić `SPLAT_ORIGIN`,
-a jeśli kubek stoi do góry nogami — ustawić `SPLAT_ROTATION.x = 180`.
+a jeśli kubek stoi do góry nogami — ustawić `SPLAT_ROTATION.x = 180`. `SPLAT_ROTATION.y = 100` obraca kubek
+tak, żeby ucho było widać z boku.
+
+Skan z telefonu zawiera pojedyncze „śmieci” — splaty nawet 150 m od kubka, które migały na krawędziach ekranu.
+`SPLAT_CROP` to pudełko (w metrach, we współrzędnych pliku): wszystko poza nim dostaje przezroczystość 0
+(w naszym skanie to ok. 51 tys. z 225 tys. splatów).
 Dowolny inny splat można obejrzeć bez podmieniania pliku, np.:
 `http://localhost:5173/?splat=https://sparkjs.dev/assets/splats/butterfly.spz`.
 
@@ -90,6 +99,12 @@ Bez kalibracji pozycją neutralną jest miejsce, w którym kamerka pierwszy raz 
 
 **Rozmiar kubka:** zdjęcie musi zakryć ekran z zapasem na ruch głowy (`MOVE_X`, `MOVE_Y`, `MIN_Z`).
 Mniejszy zakres ruchu = mniejszy zapas = mniejszy kubek; dalej niż ten zakres obraz przestaje podążać za głową.
+
+**Wygładzanie drgań:** MediaPipe podaje pozycję z dokładnością ok. ±0,3 cm, więc nawet przy nieruchomej głowie
+obraz lekko drżał. Pozycja przechodzi przez filtr *One Euro* (`src/smoothing.js`): gdy głowa prawie stoi,
+filtr mocno wygładza, a przy szybkim ruchu prawie wcale, dzięki czemu obraz nie zostaje w tyle.
+Siłę ustawiają `SMOOTH_XY`, `SMOOTH_Z` (mniej = gładziej) i `SMOOTH_BETA` (więcej = szybsze nadążanie).
+Jeśli obraz nadal drży — zmniejsz `SMOOTH_XY`/`SMOOTH_Z`; jeśli „płynie” za głową — zwiększ `SMOOTH_BETA`.
 
 Gdy kamerka nie widzi twarzy, oko wraca na środek i znów działa mysz.
 Obraz z kamerki jest analizowany w przeglądarce i nigdzie nie jest wysyłany; z internetu pobierany jest
