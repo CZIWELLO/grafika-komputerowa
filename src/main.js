@@ -179,6 +179,8 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'f') document.documentElement.requestFullscreen();
   if (e.key === 'w') photoScene.toggleWireframe(); // pokaż siatkę zdjęcia
   if (e.key === 'p') showSplat(!splatScene?.group.visible); // zdjęcie ↔ splat
+  if (e.key === 'ArrowRight') splatScene?.turn(90); // obejrzyj kubek z kolejnej strony
+  if (e.key === 'ArrowLeft') splatScene?.turn(-90);
   if (e.key === 'c') tracker?.togglePreview(); // podgląd kamerki
   if (e.key === 'k' && lastFace) {
     // Kalibracja: siedzę prosto, EYE_DISTANCE cm od ekranu.
@@ -194,6 +196,7 @@ function frame() {
   eye.lerp(target, faceVisible ? 0.5 : 0.1);
   photoScene.setBrightness(brightness);
   splatScene?.setBrightness(brightness);
+  splatScene?.update();
   updateCamera();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

@@ -12,35 +12,66 @@ import { SplatMesh } from '@sparkjsdev/spark';
 export function createSplatScene(scene, { url, scale, origin, position, rotation, crop }) {
   const splat = new SplatMesh({ url });
   splat.scale.setScalar(scale);
-  splat.rotation.set(THREE.MathUtils.degToRad(rotation.x), THREE.MathUtils.degToRad(rotation.y), 0);
-
-  // Gdzie wylądowałby `origin` bez przesunięcia — i przesuwamy cały skan tak, żeby trafił w `position`.
-  splat.updateMatrixWorld(true);
-  const originNow = origin.clone().applyMatrix4(splat.matrixWorld);
-  splat.position.copy(position).sub(originNow);
   scene.add(splat);
 
-  // Przycinanie: po wczytaniu pliku przechodzimy po wszystkich splatach i tym spoza pudełka
-  // ustawiamy przezroczystość 0. Skan z telefonu ma pojedyncze „śmieci” daleko od kubka,
-  // które migają na krawędziach ekranu.
+  // Ustawia skan obrócony o `angleY` stopni wokół pionowej osi. Obracamy, a potem przesuwamy cały skan tak,
+  // żeby `origin` (blat pod kubkiem) trafił w `position` — dzięki temu kubek obraca się w miejscu.
+  function place(angleY) {
+    splat.rotation.set(THREE.MathUtils.degToRad(rotation.x), THREE.MathUtils.degToRad(angleY), 0);
+    splat.position.set(0, 0, 0);
+    splat.updateMatrixWorld(true);
+    const originNow = origin.clone().applyMatrix4(splat.matrixWorld);
+    splat.position.copy(position).sub(originNow);
+  }
+  let angle = rotation.y; // obecny obrót [°]
+  let targetAngle = rotation.y; // obrót, do którego płynnie dążymy
+  place(angle);
+
+  // Które splaty ukryć (przezroczystość 0):
+  // 1. te spoza pudełka `crop` — skan z telefonu ma pojedyncze „śmieci” daleko od kubka,
+  //    które migają na krawędziach ekranu,
+  // 2. te, które przy obecnym obrocie stoją PRZED kubkiem (od strony oglądającego) i wystają ponad blat —
+  //    np. pluszak, który stał za kubkiem, po obrocie o 180° zasłaniałby go.
   const box = new THREE.Box3(crop.min, crop.max);
-  splat.initialized.then(() => {
+  let originalOpacity = null; // prawdziwa przezroczystość każdego splatu (zapamiętana po wczytaniu)
+
+  function updateVisibility() {
+    if (!originalOpacity) return; // plik jeszcze się nie wczytał
+    // Kierunek „do oglądającego” we współrzędnych pliku: oś +z sceny obrócona o −kąt.
+    const a = THREE.MathUtils.degToRad(targetAngle);
+    const toViewer = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+    const fromMug = new THREE.Vector3();
     const splats = splat.packedSplats;
-    let hidden = 0;
     splats.forEachSplat((i, center, scales, quaternion, opacity, color) => {
-      if (!box.containsPoint(center)) {
-        splats.setSplat(i, center, scales, quaternion, 0, color);
-        hidden++;
-      }
+      fromMug.subVectors(center, origin);
+      const inFront = fromMug.dot(toViewer) > 0.09 && fromMug.y > 0.01; // > 9 cm przed kubkiem (ucho ma ~7 cm), > 1 cm nad blatem
+      const visible = box.containsPoint(center) && !inFront;
+      splats.setSplat(i, center, scales, quaternion, visible ? originalOpacity[i] : 0, color);
     });
     splats.needsUpdate = true; // wyślij zmienione dane do karty graficznej
-    console.info(`Skan: ${splats.numSplats} splatów, ukryto ${hidden} spoza pudełka.`);
+  }
+
+  splat.initialized.then(() => {
+    originalOpacity = new Float32Array(splat.packedSplats.numSplats);
+    splat.packedSplats.forEachSplat((i, center, scales, quaternion, opacity) => (originalOpacity[i] = opacity));
+    updateVisibility();
   });
 
   return {
     group: splat,
     setBrightness(b) {
       splat.recolor.setScalar(b);
+    },
+    // Obróć kubek o `degrees` (np. 90 = następna strona). Obrót dzieje się płynnie w update().
+    turn(degrees) {
+      targetAngle += degrees;
+      updateVisibility();
+    },
+    // Wywoływane co klatkę: obrót zbliża się do docelowego o 10% różnicy.
+    update() {
+      if (Math.abs(targetAngle - angle) < 0.01) return;
+      angle += (targetAngle - angle) * 0.1;
+      place(angle);
     },
   };
 }

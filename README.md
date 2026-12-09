@@ -45,7 +45,8 @@ Otwórz `http://localhost:5173`, zezwól na dostęp do kamerki i naciśnij `F` (
    Zdjęcie jest powiększane tak, żeby przy ruchu głowy nigdy nie było widać jego krawędzi.
 3. **Oświetlenie** — jasność zdjęcia klawiszami `+` / `-`.
 
-Pozostałe klawisze: `F` — pełny ekran, `P` — zdjęcie ↔ skan 3D, `W` — pokaż siatkę zdjęcia,
+Pozostałe klawisze: `F` — pełny ekran, `P` — zdjęcie ↔ skan 3D, `←` / `→` — obróć kubek o 90° (obejrzyj go
+z boku i od tyłu), `W` — pokaż siatkę zdjęcia,
 `C` — podgląd kamerki i wykrytych punktów, `K` — kalibracja.
 
 ## Gaussian Splatting
@@ -69,6 +70,10 @@ Scaniverse zapisuje skan w prawdziwych metrach, więc `SPLAT_SCALE = 100` daje k
 w którym ma się znaleźć (20 cm za ekranem). Przy nowym skanie trzeba poprawić `SPLAT_ORIGIN`,
 a jeśli kubek stoi do góry nogami — ustawić `SPLAT_ROTATION.x = 180`. `SPLAT_ROTATION.y` obraca kubek
 wokół pionowej osi — zostawiamy 0, bo od tej strony skan wyszedł najostrzej (bok z uchem jest rozmyty).
+
+**Obracanie (`←` / `→`):** kubek płynnie obraca się o 90° wokół własnej osi, razem z blatem i tłem.
+To, co po obrocie stanęłoby przed kubkiem i wystaje ponad blat (np. pluszak, który był za kubkiem),
+jest ukrywane — inaczej zasłaniałoby widok.
 
 `EYE_HEIGHT` (12 cm) podnosi oczy w pozycji neutralnej ponad środek ekranu, więc kubek oglądamy trochę z góry —
 tak jak kubek stojący na biurku. Działa tylko dla skanu 3D; zdjęcie zostało zrobione na wprost.
