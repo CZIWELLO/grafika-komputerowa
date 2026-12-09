@@ -67,8 +67,11 @@ splat to zwykły obiekt Three.js, więc działa z naszą kamerą off-axis bez zm
 Scaniverse zapisuje skan w prawdziwych metrach, więc `SPLAT_SCALE = 100` daje kubek w prawdziwym rozmiarze (cm).
 `SPLAT_ORIGIN` to punkt na blacie pod kubkiem we współrzędnych pliku, a `SPLAT_POSITION` — miejsce w scenie,
 w którym ma się znaleźć (20 cm za ekranem). Przy nowym skanie trzeba poprawić `SPLAT_ORIGIN`,
-a jeśli kubek stoi do góry nogami — ustawić `SPLAT_ROTATION.x = 180`. `SPLAT_ROTATION.y = 100` obraca kubek
-tak, żeby ucho było widać z boku.
+a jeśli kubek stoi do góry nogami — ustawić `SPLAT_ROTATION.x = 180`. `SPLAT_ROTATION.y` obraca kubek
+wokół pionowej osi — zostawiamy 0, bo od tej strony skan wyszedł najostrzej (bok z uchem jest rozmyty).
+
+`EYE_HEIGHT` (12 cm) podnosi oczy w pozycji neutralnej ponad środek ekranu, więc kubek oglądamy trochę z góry —
+tak jak kubek stojący na biurku. Działa tylko dla skanu 3D; zdjęcie zostało zrobione na wprost.
 
 Skan z telefonu zawiera pojedyncze „śmieci” — splaty nawet 150 m od kubka, które migały na krawędziach ekranu.
 `SPLAT_CROP` to pudełko (w metrach, we współrzędnych pliku): wszystko poza nim dostaje przezroczystość 0

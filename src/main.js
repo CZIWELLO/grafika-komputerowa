@@ -32,9 +32,13 @@ const RELIEF = 15; // o ile cm mapa głębi wypycha do przodu najbliższe miejsc
 const SPLAT_URL = params.get('splat') ?? '/mug.spz';
 const SPLAT_SCALE = 100; // Scaniverse zapisuje w metrach → ×100 = centymetry (prawdziwy rozmiar)
 const SPLAT_ORIGIN = new THREE.Vector3(0.02, -0.02, 0); // blat pod środkiem kubka w pliku skanu [m]
-const SPLAT_POSITION = new THREE.Vector3(0, -6, -20); // gdzie w scenie stoi kubek [cm] (z < 0 = za ekranem)
-// Obrót skanu [°]: y = 100 → ucho kubka widać z lewej, z profilu; x = 180, jeśli kubek stoi do góry nogami.
-const SPLAT_ROTATION = { x: 0, y: 100 };
+const SPLAT_POSITION = new THREE.Vector3(0, -8, -20); // gdzie w scenie stoi kubek [cm] (z < 0 = za ekranem)
+// Obrót skanu [°]; x = 180, jeśli kubek stoi do góry nogami. Przy y = 0 widać stronę kubka, która w skanie
+// wyszła najlepiej (inne strony, np. z uchem przy y = 100, są bardziej rozmyte).
+const SPLAT_ROTATION = { x: 0, y: 0 };
+// O ile cm wyżej niż środek ekranu są oczy w pozycji neutralnej (po K) — kubek oglądamy trochę z góry,
+// jak na biurku. Tylko dla skanu 3D; zdjęcie zostało zrobione na wprost, więc dla niego zostaje 0.
+const EYE_HEIGHT = 12;
 // Pudełko w pliku skanu [m]: splaty poza nim są ukrywane (skan ma „śmieci” nawet 150 m dalej).
 const SPLAT_CROP = {
   min: new THREE.Vector3(-0.3, -0.1, -0.3),
@@ -108,12 +112,13 @@ resize();
 function updateCamera() {
   const near = 1;
   const s = near / eye.z;
-  camera.position.copy(eye);
+  const y = eye.y + (splatScene?.group.visible ? EYE_HEIGHT : 0); // oczy nad środkiem ekranu
+  camera.position.set(eye.x, y, eye.z);
   camera.projectionMatrix.makePerspective(
     (-winW / 2 - eye.x) * s, // lewo
     (winW / 2 - eye.x) * s, // prawo
-    (winH / 2 - eye.y) * s, // góra
-    (-winH / 2 - eye.y) * s, // dół
+    (winH / 2 - y) * s, // góra
+    (-winH / 2 - y) * s, // dół
     near,
     1000,
   );
